@@ -1,0 +1,306 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>후쿠오카 여행 경로 애니메이션</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; }
+  body {
+    background: #1b2430;
+    font-family: "Apple SD Gothic Neo", "Noto Sans KR", sans-serif;
+    display: flex; flex-direction: column;
+    overflow: hidden;
+  }
+
+  /* ===== 지도 무대: 전체 지도를 가운데에 맞춤 ===== */
+  #stage {
+    position: relative;
+    flex: 1;
+    overflow: hidden;
+    background: #1b2430;
+  }
+  #world {
+    position: absolute;
+    width: 1966px; height: 1252px;
+    transform-origin: 0 0;
+  }
+  #world img.map {
+    position: absolute; inset: 0;
+    width: 100%; height: 100%;
+    opacity: 0; transition: opacity .45s ease;
+  }
+  #world img.map.visible { opacity: 1; }
+  #world svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+
+  #dateBadge {
+    position: absolute; top: calc(10px + env(safe-area-inset-top)); left: 50%;
+    transform: translateX(-50%);
+    background: rgba(27, 36, 48, .88);
+    color: #fff;
+    padding: .55em 1.2em;
+    border-radius: 999px;
+    font-size: clamp(13px, 3.6vw, 20px);
+    font-weight: 700;
+    white-space: nowrap;
+    box-shadow: 0 4px 14px rgba(0,0,0,.35);
+    z-index: 5;
+  }
+  #dateBadge small { font-weight: 500; opacity: .85; margin-left: .5em; }
+
+  /* ===== 날짜 변경 안내 (가운데, 페이드아웃) ===== */
+  #dateFlash {
+    position: absolute; inset: 0;
+    display: flex; align-items: center; justify-content: center;
+    color: #fff;
+    font-size: clamp(34px, 10vw, 64px);
+    font-weight: 800;
+    text-shadow: 0 4px 18px rgba(0,0,0,.65);
+    pointer-events: none;
+    opacity: 0;
+    z-index: 6;
+  }
+  #dateFlash.show {
+    animation: flashOut 2.2s ease forwards;
+  }
+  @keyframes flashOut {
+    0%   { opacity: 1; }
+    45%  { opacity: 1; }
+    100% { opacity: 0; }
+  }
+
+  /* ===== 하단 메뉴 ===== */
+  #controls {
+    display: flex; gap: 12px;
+    padding: 12px 14px calc(12px + env(safe-area-inset-bottom));
+    background: #1b2430;
+  }
+  #controls button {
+    flex: 1;
+    border: 0; border-radius: 12px;
+    padding: 15px 10px;
+    font-size: clamp(15px, 4.3vw, 17px);
+    font-weight: 700;
+    background: #2c3a4d; color: #eef3f8;
+    cursor: pointer;
+    transition: background .15s, transform .1s;
+  }
+  #controls button:active { transform: scale(.97); }
+  #controls button:hover { background: #ff8a3d; color: #1b2430; }
+</style>
+</head>
+<body>
+
+<div id="stage">
+  <div id="world">
+    <img class="map" id="map0" src="지도/01_규슈.png" alt="">
+    <img class="map" id="map1" src="지도/02_규슈-차로 이동.png" alt="">
+    <img class="map" id="map2" src="지도/03_유후인 들어가기.png" alt="">
+    <img class="map" id="map3" src="지도/04_후쿠오카로돌아오기.png" alt="">
+    <svg viewBox="0 0 1966 1252">
+      <path id="trail" fill="none" stroke="#ff4d2e" stroke-width="9"
+            stroke-linecap="round" stroke-linejoin="round" opacity="0.9"/>
+      <image id="symbol" href="심볼/car_top.png" style="visibility:hidden"/>
+    </svg>
+  </div>
+  <div id="dateBadge">-</div>
+  <div id="dateFlash"></div>
+</div>
+
+<div id="controls">
+  <button onclick="location.href='index.html'">메인으로</button>
+  <button id="replay">↻ 다시보기</button>
+</div>
+
+<script>
+/* ========= 심볼 / 경로 데이터 (지도 원본 1966x1252 픽셀 좌표) ========= */
+const SYMBOLS = {
+  air: { href: '심볼/air_top.png', w: 120, h: 160 },
+  car: { href: '심볼/car_top.png', w: 46,  h: 86  },
+};
+
+/* 지도의 파란 경로 픽셀을 추출해 만든 웨이포인트 */
+const ROUTE_AIRPORT_YUFUIN = [
+  [228, 276], [267, 312], [291, 354], [303, 408], [333, 477], [345, 531],
+  [381, 564], [450, 567], [501, 561], [573, 564], [621, 591], [669, 618],
+  [723, 618], [777, 654], [825, 681], [897, 669], [948, 681], [987, 714],
+  [1059, 726], [1110, 747], [1182, 759], [1248, 756], [1269, 807],
+  [1284, 855], [1347, 825], [1401, 813], [1473, 813], [1500, 798],
+];
+
+const ROUTE_YUFUIN_IN = [
+  [0, 807], [72, 819], [144, 807], [183, 774], [228, 744], [270, 732],
+  [324, 717], [396, 702], [450, 687], [498, 660], [534, 714], [534, 786],
+  [576, 828], [633, 855], [618, 906], [603, 960], [621, 1002], [657, 1059],
+  [666, 1110], [690, 1165], [780, 1170], [880, 1125],
+  [948, 1077], [996, 1050], [1008, 978], [1020, 924],
+  [1071, 903], [1125, 888], [1158, 846], [1200, 804], [1242, 780],
+  [1314, 768], [1386, 762], [1446, 735], [1485, 708], [1488, 660],
+];
+
+const SCENES = [
+  {
+    map: 'map0', symbol: 'air', duration: 5000, trail: false,
+    date: '2월 26일 (금)', label: '✈️ 후쿠오카 공항 입국',
+    points: [[-120, 40], [60, 130], [220, 240], [377, 358]],
+  },
+  {
+    map: 'map1', symbol: 'car', duration: 7000, trail: true,
+    date: '2월 26일 (금)', label: '🚗 후쿠오카 공항 → 유후인',
+    points: ROUTE_AIRPORT_YUFUIN,
+  },
+  {
+    map: 'map2', symbol: 'car', duration: 7000, trail: true,
+    date: '2월 26일 (금)', label: '🚗 유후인 숙소 도착',
+    points: ROUTE_YUFUIN_IN,
+  },
+  {
+    map: 'map2', symbol: 'car', duration: 7000, trail: true,
+    date: '2월 27일 (토)', label: '🚗 유후인 숙소 출발',
+    points: [...ROUTE_YUFUIN_IN].reverse(),
+  },
+  {
+    map: 'map3', symbol: 'car', duration: 7000, trail: true,
+    date: '2월 27일 (토)', label: '🚗 유후인 → 후쿠오카 시내',
+    points: [...ROUTE_AIRPORT_YUFUIN].reverse(),
+  },
+];
+
+const MAP_W = 1966, MAP_H = 1252;
+
+/* ========= Catmull-Rom → cubic bezier path ========= */
+function catmullRomPath(pts) {
+  let d = `M ${pts[0][0]} ${pts[0][1]}`;
+  for (let i = 0; i < pts.length - 1; i++) {
+    const p0 = pts[Math.max(i - 1, 0)];
+    const p1 = pts[i];
+    const p2 = pts[i + 1];
+    const p3 = pts[Math.min(i + 2, pts.length - 1)];
+    const c1 = [p1[0] + (p2[0] - p0[0]) / 6, p1[1] + (p2[1] - p0[1]) / 6];
+    const c2 = [p2[0] - (p3[0] - p1[0]) / 6, p2[1] - (p3[1] - p1[1]) / 6];
+    d += ` C ${c1[0]} ${c1[1]}, ${c2[0]} ${c2[1]}, ${p2[0]} ${p2[1]}`;
+  }
+  return d;
+}
+
+/* ========= 지도를 화면 가운데에 맞춤 ========= */
+const stage = document.getElementById('stage');
+const world = document.getElementById('world');
+
+function fitMap() {
+  const sw = stage.clientWidth, sh = stage.clientHeight;
+  const s = Math.min(sw / MAP_W, sh / MAP_H); // 전체 지도가 보이는 배율
+  const tx = (sw - MAP_W * s) / 2;
+  const ty = (sh - MAP_H * s) / 2;
+  world.style.transform = `translate(${tx}px, ${ty}px) scale(${s})`;
+}
+window.addEventListener('resize', fitMap);
+fitMap();
+
+/* ========= 애니메이션 ========= */
+const trail = document.getElementById('trail');
+const symbol = document.getElementById('symbol');
+const badge = document.getElementById('dateBadge');
+const dateFlash = document.getElementById('dateFlash');
+const measurePath = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+
+let rafId = null;
+let autoplay = false;
+let lastDate = null;
+
+const easeInOut = t => t < .5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
+
+function showMap(id) {
+  document.querySelectorAll('#world img.map')
+    .forEach(img => img.classList.toggle('visible', img.id === id));
+}
+
+/* 날짜가 바뀌면 가운데에 크게 표시 후 페이드아웃 */
+function flashDate(date) {
+  dateFlash.textContent = date;
+  dateFlash.classList.remove('show');
+  void dateFlash.offsetWidth; // 애니메이션 재시작
+  dateFlash.classList.add('show');
+}
+
+function playScene(idx, onDone) {
+  cancelAnimationFrame(rafId);
+  const sc = SCENES[idx];
+  const sym = SYMBOLS[sc.symbol];
+
+  showMap(sc.map);
+  badge.innerHTML = `${sc.date}<small>${sc.label}</small>`;
+
+  if (sc.date !== lastDate) {
+    flashDate(sc.date);
+    lastDate = sc.date;
+  }
+
+  const d = catmullRomPath(sc.points);
+  measurePath.setAttribute('d', d);
+  const total = measurePath.getTotalLength();
+
+  trail.setAttribute('d', sc.trail ? d : '');
+  trail.setAttribute('stroke-dasharray', total);
+  trail.setAttribute('stroke-dashoffset', total);
+
+  symbol.setAttribute('href', sym.href);
+  symbol.setAttribute('width', sym.w);
+  symbol.setAttribute('height', sym.h);
+  symbol.style.visibility = 'visible';
+
+  let start = null;
+  let lastAngle = null;
+
+  function frame(ts) {
+    if (start === null) start = ts;
+    const t = Math.min((ts - start) / sc.duration, 1);
+    const len = easeInOut(t) * total;
+
+    const p = measurePath.getPointAtLength(len);
+    const ahead = measurePath.getPointAtLength(Math.min(len + 12, total));
+    const behind = measurePath.getPointAtLength(Math.max(len - 12, 0));
+
+    let angle = Math.atan2(ahead.y - behind.y, ahead.x - behind.x) * 180 / Math.PI + 90;
+    if (lastAngle !== null) {
+      let diff = angle - lastAngle;
+      while (diff > 180) diff -= 360;
+      while (diff < -180) diff += 360;
+      angle = lastAngle + diff * 0.25;
+    }
+    lastAngle = angle;
+
+    let scale = 1;
+    if (sc.symbol === 'air' && t > 0.7) scale = 1 - (t - 0.7) / 0.3 * 0.25;
+
+    symbol.setAttribute('transform',
+      `translate(${p.x} ${p.y}) rotate(${angle}) scale(${scale}) translate(${-sym.w / 2} ${-sym.h / 2})`);
+
+    if (sc.trail) trail.setAttribute('stroke-dashoffset', total - len);
+
+    if (t < 1) {
+      rafId = requestAnimationFrame(frame);
+    } else if (onDone) {
+      setTimeout(onDone, 900);
+    }
+  }
+  rafId = requestAnimationFrame(frame);
+}
+
+function playAll(from = 0) {
+  autoplay = true;
+  lastDate = null;
+  const next = i => {
+    if (!autoplay) return;
+    if (i >= SCENES.length) { autoplay = false; return; }
+    playScene(i, () => next(i + 1));
+  };
+  next(from);
+}
+
+document.getElementById('replay').onclick = () => { autoplay = false; playAll(0); };
+window.addEventListener('load', () => playAll(0));
+</script>
+</body>
+</html>
