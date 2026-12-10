@@ -20,6 +20,8 @@
     flex: 1;
     overflow: hidden;
     background: #1b2430;
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
   }
   #world {
     position: absolute;
@@ -34,22 +36,24 @@
   #world img.map.visible { opacity: 1; }
   #world svg { position: absolute; inset: 0; width: 100%; height: 100%; }
 
+  /* 날짜 배지: 지도 바로 아래 (위치는 JS가 계산) */
   #dateBadge {
-    position: absolute; top: calc(10px + env(safe-area-inset-top)); left: 50%;
+    position: absolute; left: 50%;
     transform: translateX(-50%);
     background: rgba(27, 36, 48, .88);
+    border: 1px solid rgba(255,255,255,.14);
     color: #fff;
     padding: .55em 1.2em;
     border-radius: 999px;
     font-size: clamp(13px, 3.6vw, 20px);
     font-weight: 700;
     white-space: nowrap;
-    box-shadow: 0 4px 14px rgba(0,0,0,.35);
     z-index: 5;
+    pointer-events: none;
   }
   #dateBadge small { font-weight: 500; opacity: .85; margin-left: .5em; }
 
-  /* ===== 날짜 변경 안내 (가운데, 페이드아웃) ===== */
+  /* 날짜 변경 안내 (가운데, 페이드아웃) */
   #dateFlash {
     position: absolute; inset: 0;
     display: flex; align-items: center; justify-content: center;
@@ -61,14 +65,27 @@
     opacity: 0;
     z-index: 6;
   }
-  #dateFlash.show {
-    animation: flashOut 2.2s ease forwards;
-  }
+  #dateFlash.show { animation: flashOut 2.2s ease forwards; }
   @keyframes flashOut {
     0%   { opacity: 1; }
     45%  { opacity: 1; }
     100% { opacity: 0; }
   }
+
+  /* 일시정지 표시 */
+  #pauseIcon {
+    position: absolute; top: 50%; left: 50%;
+    transform: translate(-50%, -50%);
+    width: 84px; height: 84px;
+    border-radius: 50%;
+    background: rgba(27,36,48,.65);
+    display: none;
+    align-items: center; justify-content: center;
+    color: #fff; font-size: 34px;
+    pointer-events: none;
+    z-index: 6;
+  }
+  #pauseIcon.show { display: flex; }
 
   /* ===== 하단 메뉴 ===== */
   #controls {
@@ -106,6 +123,7 @@
   </div>
   <div id="dateBadge">-</div>
   <div id="dateFlash"></div>
+  <div id="pauseIcon">▶</div>
 </div>
 
 <div id="controls">
@@ -167,6 +185,12 @@ const SCENES = [
   },
 ];
 
+/* 장면 사이 줌 전환: 넓은 지도(유후인 지점) ↔ 유후인 상세 지도 */
+const TRANSITIONS = {
+  '1>2': { from: 'map1', to: 'map2', focus: [1500, 798], inward: true  },
+  '3>4': { from: 'map2', to: 'map3', focus: [1500, 798], inward: false },
+};
+
 const MAP_W = 1966, MAP_H = 1252;
 
 /* ========= Catmull-Rom → cubic bezier path ========= */
@@ -184,16 +208,20 @@ function catmullRomPath(pts) {
   return d;
 }
 
-/* ========= 지도를 화면 가운데에 맞춤 ========= */
+/* ========= 지도를 화면 가운데에 맞추고, 날짜 배지를 지도 바로 아래에 배치 ========= */
 const stage = document.getElementById('stage');
 const world = document.getElementById('world');
+const badge = document.getElementById('dateBadge');
 
 function fitMap() {
   const sw = stage.clientWidth, sh = stage.clientHeight;
-  const s = Math.min(sw / MAP_W, sh / MAP_H); // 전체 지도가 보이는 배율
+  const s = Math.min(sw / MAP_W, sh / MAP_H);
   const tx = (sw - MAP_W * s) / 2;
   const ty = (sh - MAP_H * s) / 2;
   world.style.transform = `translate(${tx}px, ${ty}px) scale(${s})`;
+  // 날짜 배지: 지도 아래 10px (공간이 없으면 화면 안쪽으로)
+  const mapBottom = ty + MAP_H * s;
+  badge.style.top = Math.min(mapBottom + 10, sh - 56) + 'px';
 }
 window.addEventListener('resize', fitMap);
 fitMap();
@@ -201,13 +229,15 @@ fitMap();
 /* ========= 애니메이션 ========= */
 const trail = document.getElementById('trail');
 const symbol = document.getElementById('symbol');
-const badge = document.getElementById('dateBadge');
 const dateFlash = document.getElementById('dateFlash');
+const pauseIcon = document.getElementById('pauseIcon');
 const measurePath = document.createElementNS('http://www.w3.org/2000/svg', 'path');
 
 let rafId = null;
 let autoplay = false;
 let lastDate = null;
+let paused = false;
+let transitioning = false;
 
 const easeInOut = t => t < .5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
 
@@ -216,14 +246,69 @@ function showMap(id) {
     .forEach(img => img.classList.toggle('visible', img.id === id));
 }
 
-/* 날짜가 바뀌면 가운데에 크게 표시 후 페이드아웃 */
 function flashDate(date) {
   dateFlash.textContent = date;
   dateFlash.classList.remove('show');
-  void dateFlash.offsetWidth; // 애니메이션 재시작
+  void dateFlash.offsetWidth;
   dateFlash.classList.add('show');
 }
 
+/* ========= 줌 전환 (넓은 지도 ↔ 상세 지도, 끊김 없이) ========= */
+function zoomTransition(tr, done) {
+  transitioning = true;
+  symbol.style.visibility = 'hidden';
+  trail.setAttribute('d', '');
+
+  const fromImg = document.getElementById(tr.from);
+  const toImg = document.getElementById(tr.to);
+  const Z = 3.2;   // 넓은 지도를 유후인 지점으로 확대하는 배율
+
+  const focusOrigin = `${tr.focus[0]}px ${tr.focus[1]}px`;
+  [fromImg, toImg].forEach(img => { img.style.transition = 'none'; });
+
+  // 넓은 지도만 유후인 지점 기준으로 줌, 상세 지도는 원래 크기로 디졸브
+  const wideImg = tr.inward ? fromImg : toImg;
+  wideImg.style.transformOrigin = focusOrigin;
+  fromImg.style.opacity = 1;
+  toImg.style.opacity = 0;
+  toImg.classList.add('visible');
+
+  const DURATION = 1500;
+  let start = null;
+
+  function frame(ts) {
+    if (start === null) start = ts;
+    const t = Math.min((ts - start) / DURATION, 1);
+    const e = easeInOut(t);
+
+    if (tr.inward) {
+      fromImg.style.transform = `scale(${1 + (Z - 1) * e})`;   // 확대하며 들어감
+    } else {
+      toImg.style.transform = `scale(${Z - (Z - 1) * e})`;     // 확대 상태에서 빠져나옴
+    }
+    // 중반부터 디졸브
+    const fade = Math.min(Math.max((t - 0.35) / 0.5, 0), 1);
+    fromImg.style.opacity = 1 - fade;
+    toImg.style.opacity = fade;
+
+    if (t < 1) {
+      rafId = requestAnimationFrame(frame);
+    } else {
+      [fromImg, toImg].forEach(img => {
+        img.style.transform = '';
+        img.style.transformOrigin = '';
+        img.style.opacity = '';
+        img.style.transition = '';
+      });
+      showMap(tr.to);
+      transitioning = false;
+      done();
+    }
+  }
+  rafId = requestAnimationFrame(frame);
+}
+
+/* ========= 장면 재생 ========= */
 function playScene(idx, onDone) {
   cancelAnimationFrame(rafId);
   const sc = SCENES[idx];
@@ -250,12 +335,16 @@ function playScene(idx, onDone) {
   symbol.setAttribute('height', sym.h);
   symbol.style.visibility = 'visible';
 
-  let start = null;
+  let elapsed = 0;
+  let lastTs = null;
   let lastAngle = null;
 
   function frame(ts) {
-    if (start === null) start = ts;
-    const t = Math.min((ts - start) / sc.duration, 1);
+    if (lastTs === null) lastTs = ts;
+    if (!paused) elapsed += ts - lastTs;
+    lastTs = ts;
+
+    const t = Math.min(elapsed / sc.duration, 1);
     const len = easeInOut(t) * total;
 
     const p = measurePath.getPointAtLength(len);
@@ -291,15 +380,32 @@ function playScene(idx, onDone) {
 function playAll(from = 0) {
   autoplay = true;
   lastDate = null;
+  paused = false;
+  pauseIcon.classList.remove('show');
   const next = i => {
     if (!autoplay) return;
     if (i >= SCENES.length) { autoplay = false; return; }
-    playScene(i, () => next(i + 1));
+    const tr = i > 0 ? TRANSITIONS[`${i - 1}>${i}`] : null;
+    if (tr) zoomTransition(tr, () => { if (autoplay) playScene(i, () => next(i + 1)); });
+    else playScene(i, () => next(i + 1));
   };
   next(from);
 }
 
-document.getElementById('replay').onclick = () => { autoplay = false; playAll(0); };
+/* ========= 조작 ========= */
+// 지도 클릭 → 정지/재생
+stage.addEventListener('click', () => {
+  if (transitioning) return;
+  paused = !paused;
+  pauseIcon.classList.toggle('show', paused);
+});
+
+document.getElementById('replay').onclick = () => {
+  autoplay = false;
+  transitioning = false;
+  cancelAnimationFrame(rafId);
+  playAll(0);
+};
 window.addEventListener('load', () => playAll(0));
 </script>
 </body>
