@@ -36,22 +36,40 @@
   #world img.map.visible { opacity: 1; }
   #world svg { position: absolute; inset: 0; width: 100%; height: 100%; }
 
-  /* 날짜 배지: 지도 바로 아래 (위치는 JS가 계산) */
-  #dateBadge {
+  /* ===== 지도 아래 정보 (날짜 4개 + 현재 일정) ===== */
+  #infoBar {
     position: absolute; left: 50%;
     transform: translateX(-50%);
-    background: rgba(27, 36, 48, .88);
-    border: 1px solid rgba(255,255,255,.14);
-    color: #fff;
-    padding: .55em 1.2em;
-    border-radius: 999px;
-    font-size: clamp(13px, 3.6vw, 20px);
-    font-weight: 700;
-    white-space: nowrap;
+    display: flex; flex-direction: column; align-items: center;
+    gap: 8px;
     z-index: 5;
     pointer-events: none;
+    width: 100%;
   }
-  #dateBadge small { font-weight: 500; opacity: .85; margin-left: .5em; }
+  #dateBar {
+    display: flex; gap: 6px;
+    justify-content: center;
+  }
+  #dateBar .chip {
+    background: #2c3a4d;
+    color: #c9d6e4;
+    padding: .5em .7em;
+    border-radius: 999px;
+    font-size: clamp(11px, 3vw, 15px);
+    font-weight: 700;
+    white-space: nowrap;
+    transition: background .4s, color .4s;
+  }
+  #dateBar .chip.active {
+    background: #ff8a3d;
+    color: #1b2430;
+  }
+  #sceneLabel {
+    color: #dbe5ef;
+    font-size: clamp(13px, 3.6vw, 17px);
+    font-weight: 600;
+    text-shadow: 0 1px 4px rgba(0,0,0,.4);
+  }
 
   /* 날짜 변경 안내 (가운데, 페이드아웃) */
   #dateFlash {
@@ -115,13 +133,18 @@
     <img class="map" id="map1" src="지도/02_규슈-차로 이동.png" alt="">
     <img class="map" id="map2" src="지도/03_유후인 들어가기.png" alt="">
     <img class="map" id="map3" src="지도/04_후쿠오카로돌아오기.png" alt="">
+    <img class="map" id="map4" src="지도/05_후쿠오카시내.png" alt="">
     <svg viewBox="0 0 1966 1252">
       <path id="trail" fill="none" stroke="#ff4d2e" stroke-width="9"
             stroke-linecap="round" stroke-linejoin="round" opacity="0.9"/>
       <image id="symbol" href="심볼/car_top.png" style="visibility:hidden"/>
+      <image id="symbol2" href="심볼/women.png" style="visibility:hidden"/>
     </svg>
   </div>
-  <div id="dateBadge">-</div>
+  <div id="infoBar">
+    <div id="dateBar"></div>
+    <div id="sceneLabel">-</div>
+  </div>
   <div id="dateFlash"></div>
   <div id="pauseIcon">▶</div>
 </div>
@@ -134,8 +157,10 @@
 <script>
 /* ========= 심볼 / 경로 데이터 (지도 원본 1966x1252 픽셀 좌표) ========= */
 const SYMBOLS = {
-  air: { href: '심볼/air_top.png', w: 120, h: 160 },
-  car: { href: '심볼/car_top.png', w: 46,  h: 86  },
+  air:   { href: '심볼/air_top.png',         w: 120, h: 160 },
+  car:   { href: '심볼/car_top.png',         w: 46,  h: 86  },
+  man:   { href: '심볼/man_transparent.png', w: 72,  h: 72  },
+  woman: { href: '심볼/women.png',           w: 72,  h: 72  },
 };
 
 /* 지도의 파란 경로 픽셀을 추출해 만든 웨이포인트 */
@@ -157,38 +182,64 @@ const ROUTE_YUFUIN_IN = [
   [1314, 768], [1386, 762], [1446, 735], [1485, 708], [1488, 660],
 ];
 
+const DATES = ['2월 26일 (금)', '2월 27일 (토)', '2월 28일 (일)', '3월 1일 (월)'];
+
 const SCENES = [
-  {
-    map: 'map0', symbol: 'air', duration: 5000, trail: false,
-    date: '2월 26일 (금)', label: '✈️ 후쿠오카 공항 입국',
+  { // 0
+    type: 'path', map: 'map0', symbol: 'air', duration: 5000, trail: true,
+    dateIdx: 0, label: '✈️ 후쿠오카 공항 입국',
     points: [[-120, 40], [60, 130], [220, 240], [377, 358]],
   },
-  {
-    map: 'map1', symbol: 'car', duration: 7000, trail: true,
-    date: '2월 26일 (금)', label: '🚗 후쿠오카 공항 → 유후인',
+  { // 1
+    type: 'path', map: 'map1', symbol: 'car', duration: 7000, trail: true,
+    dateIdx: 0, label: '🚗 후쿠오카 공항 → 유후인',
     points: ROUTE_AIRPORT_YUFUIN,
   },
-  {
-    map: 'map2', symbol: 'car', duration: 7000, trail: true,
-    date: '2월 26일 (금)', label: '🚗 유후인 숙소 도착',
+  { // 2
+    type: 'path', map: 'map2', symbol: 'car', duration: 7000, trail: true,
+    dateIdx: 0, label: '🚗 유후인 숙소 도착',
     points: ROUTE_YUFUIN_IN,
   },
-  {
-    map: 'map2', symbol: 'car', duration: 7000, trail: true,
-    date: '2월 27일 (토)', label: '🚗 유후인 숙소 출발',
+  { // 3
+    type: 'path', map: 'map2', symbol: 'car', duration: 7000, trail: true,
+    dateIdx: 1, label: '🚗 유후인 숙소 출발',
     points: [...ROUTE_YUFUIN_IN].reverse(),
   },
-  {
-    map: 'map3', symbol: 'car', duration: 7000, trail: true,
-    date: '2월 27일 (토)', label: '🚗 유후인 → 후쿠오카 시내',
+  { // 4
+    type: 'path', map: 'map3', symbol: 'car', duration: 7000, trail: true,
+    dateIdx: 1, label: '🚗 유후인 → 후쿠오카 시내',
     points: [...ROUTE_AIRPORT_YUFUIN].reverse(),
+  },
+  { // 5: 시내 구경 — 지도에 표시된 명소마다 도착하면 폴짝폴짝
+    type: 'walk', map: 'map4', speed: 300,
+    dateIdx: 2, label: '🚶 후쿠오카 시내 구경',
+    legs: [
+      { pts: [[879, 545], [700, 520], [500, 470], [300, 400], [122, 350]], bounce: true },   // 숙소 → 후쿠오카 타워
+      { pts: [[122, 350], [350, 420], [600, 450], [800, 450], [1012, 437]], bounce: true },  // → 덴진
+      { pts: [[1012, 437], [1060, 410], [1130, 354]], bounce: true },                        // → 나카스
+      { pts: [[1130, 354], [1230, 400], [1300, 450], [1376, 472]], bounce: true },           // → 하카타
+    ],
+  },
+  { // 6: 공항으로 이동
+    type: 'walk', map: 'map4', speed: 300,
+    dateIdx: 3, label: '🚶 후쿠오카 공항으로 이동',
+    legs: [
+      { pts: [[1376, 472], [1500, 500], [1650, 530], [1780, 555], [1848, 551]], bounce: false },
+    ],
+  },
+  { // 7: 출국
+    type: 'path', map: 'map0', symbol: 'air', duration: 5000, trail: true, takeoff: true,
+    dateIdx: 3, label: '✈️ 후쿠오카 공항 출국',
+    points: [[377, 358], [220, 240], [60, 130], [-140, 30]],
   },
 ];
 
-/* 장면 사이 줌 전환: 넓은 지도(유후인 지점) ↔ 유후인 상세 지도 */
+/* 장면 사이 줌 전환: 넓은 지도 ↔ 상세 지도 */
 const TRANSITIONS = {
   '1>2': { from: 'map1', to: 'map2', focus: [1500, 798], inward: true  },
   '3>4': { from: 'map2', to: 'map3', focus: [1500, 798], inward: false },
+  '4>5': { from: 'map3', to: 'map4', focus: [228, 276],  inward: true  }, // 후쿠오카 도착 → 시내
+  '6>7': { from: 'map4', to: 'map0', focus: [377, 358],  inward: false }, // 시내 → 전체 지도(출국)
 };
 
 const MAP_W = 1966, MAP_H = 1252;
@@ -207,11 +258,16 @@ function catmullRomPath(pts) {
   }
   return d;
 }
+function makePath(pts) {
+  const el = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+  el.setAttribute('d', catmullRomPath(pts));
+  return el;
+}
 
-/* ========= 지도를 화면 가운데에 맞추고, 날짜 배지를 지도 바로 아래에 배치 ========= */
+/* ========= 지도를 화면 가운데에 맞추고, 정보 바를 지도 바로 아래에 배치 ========= */
 const stage = document.getElementById('stage');
 const world = document.getElementById('world');
-const badge = document.getElementById('dateBadge');
+const infoBar = document.getElementById('infoBar');
 
 function fitMap() {
   const sw = stage.clientWidth, sh = stage.clientHeight;
@@ -219,23 +275,35 @@ function fitMap() {
   const tx = (sw - MAP_W * s) / 2;
   const ty = (sh - MAP_H * s) / 2;
   world.style.transform = `translate(${tx}px, ${ty}px) scale(${s})`;
-  // 날짜 배지: 지도 아래 10px (공간이 없으면 화면 안쪽으로)
   const mapBottom = ty + MAP_H * s;
-  badge.style.top = Math.min(mapBottom + 10, sh - 56) + 'px';
+  infoBar.style.top = Math.min(mapBottom + 10, sh - 86) + 'px';
 }
 window.addEventListener('resize', fitMap);
 fitMap();
 
-/* ========= 애니메이션 ========= */
+/* ========= 날짜 바 ========= */
+const dateBar = document.getElementById('dateBar');
+DATES.forEach(d => {
+  const chip = document.createElement('div');
+  chip.className = 'chip';
+  chip.textContent = d.replace(' (', '('); // 2월 26일(금)
+  dateBar.appendChild(chip);
+});
+function setActiveDate(idx) {
+  [...dateBar.children].forEach((c, i) => c.classList.toggle('active', i === idx));
+}
+
+/* ========= 공통 요소 ========= */
 const trail = document.getElementById('trail');
 const symbol = document.getElementById('symbol');
+const symbol2 = document.getElementById('symbol2');
+const sceneLabel = document.getElementById('sceneLabel');
 const dateFlash = document.getElementById('dateFlash');
 const pauseIcon = document.getElementById('pauseIcon');
-const measurePath = document.createElementNS('http://www.w3.org/2000/svg', 'path');
 
 let rafId = null;
 let autoplay = false;
-let lastDate = null;
+let lastDateIdx = null;
 let paused = false;
 let transitioning = false;
 
@@ -253,22 +321,40 @@ function flashDate(date) {
   dateFlash.classList.add('show');
 }
 
+function setSceneChrome(sc) {
+  showMap(sc.map);
+  sceneLabel.textContent = sc.label;
+  setActiveDate(sc.dateIdx);
+  if (sc.dateIdx !== lastDateIdx) {
+    flashDate(DATES[sc.dateIdx]);
+    lastDateIdx = sc.dateIdx;
+  }
+}
+
+function setImage(el, sym) {
+  el.setAttribute('href', sym.href);
+  el.setAttribute('width', sym.w);
+  el.setAttribute('height', sym.h);
+  el.style.visibility = 'visible';
+}
+function placeImage(el, sym, x, y) {
+  el.setAttribute('transform', `translate(${x - sym.w / 2} ${y - sym.h / 2})`);
+}
+
 /* ========= 줌 전환 (넓은 지도 ↔ 상세 지도, 끊김 없이) ========= */
 function zoomTransition(tr, done) {
   transitioning = true;
   symbol.style.visibility = 'hidden';
+  symbol2.style.visibility = 'hidden';
   trail.setAttribute('d', '');
 
   const fromImg = document.getElementById(tr.from);
   const toImg = document.getElementById(tr.to);
-  const Z = 3.2;   // 넓은 지도를 유후인 지점으로 확대하는 배율
+  const Z = 3.2;
 
-  const focusOrigin = `${tr.focus[0]}px ${tr.focus[1]}px`;
   [fromImg, toImg].forEach(img => { img.style.transition = 'none'; });
-
-  // 넓은 지도만 유후인 지점 기준으로 줌, 상세 지도는 원래 크기로 디졸브
   const wideImg = tr.inward ? fromImg : toImg;
-  wideImg.style.transformOrigin = focusOrigin;
+  wideImg.style.transformOrigin = `${tr.focus[0]}px ${tr.focus[1]}px`;
   fromImg.style.opacity = 1;
   toImg.style.opacity = 0;
   toImg.classList.add('visible');
@@ -282,11 +368,10 @@ function zoomTransition(tr, done) {
     const e = easeInOut(t);
 
     if (tr.inward) {
-      fromImg.style.transform = `scale(${1 + (Z - 1) * e})`;   // 확대하며 들어감
+      fromImg.style.transform = `scale(${1 + (Z - 1) * e})`;
     } else {
-      toImg.style.transform = `scale(${Z - (Z - 1) * e})`;     // 확대 상태에서 빠져나옴
+      toImg.style.transform = `scale(${Z - (Z - 1) * e})`;
     }
-    // 중반부터 디졸브
     const fade = Math.min(Math.max((t - 0.35) / 0.5, 0), 1);
     fromImg.style.opacity = 1 - fade;
     toImg.style.opacity = fade;
@@ -308,36 +393,20 @@ function zoomTransition(tr, done) {
   rafId = requestAnimationFrame(frame);
 }
 
-/* ========= 장면 재생 ========= */
-function playScene(idx, onDone) {
-  cancelAnimationFrame(rafId);
-  const sc = SCENES[idx];
+/* ========= 경로 장면 (비행기 / 자동차) ========= */
+function playPathScene(sc, onDone) {
   const sym = SYMBOLS[sc.symbol];
+  const pathEl = makePath(sc.points);
+  const total = pathEl.getTotalLength();
 
-  showMap(sc.map);
-  badge.innerHTML = `${sc.date}<small>${sc.label}</small>`;
-
-  if (sc.date !== lastDate) {
-    flashDate(sc.date);
-    lastDate = sc.date;
-  }
-
-  const d = catmullRomPath(sc.points);
-  measurePath.setAttribute('d', d);
-  const total = measurePath.getTotalLength();
-
-  trail.setAttribute('d', sc.trail ? d : '');
+  trail.setAttribute('d', sc.trail ? pathEl.getAttribute('d') : '');
   trail.setAttribute('stroke-dasharray', total);
   trail.setAttribute('stroke-dashoffset', total);
 
-  symbol.setAttribute('href', sym.href);
-  symbol.setAttribute('width', sym.w);
-  symbol.setAttribute('height', sym.h);
-  symbol.style.visibility = 'visible';
+  setImage(symbol, sym);
+  symbol2.style.visibility = 'hidden';
 
-  let elapsed = 0;
-  let lastTs = null;
-  let lastAngle = null;
+  let elapsed = 0, lastTs = null, lastAngle = null;
 
   function frame(ts) {
     if (lastTs === null) lastTs = ts;
@@ -347,9 +416,9 @@ function playScene(idx, onDone) {
     const t = Math.min(elapsed / sc.duration, 1);
     const len = easeInOut(t) * total;
 
-    const p = measurePath.getPointAtLength(len);
-    const ahead = measurePath.getPointAtLength(Math.min(len + 12, total));
-    const behind = measurePath.getPointAtLength(Math.max(len - 12, 0));
+    const p = pathEl.getPointAtLength(len);
+    const ahead = pathEl.getPointAtLength(Math.min(len + 12, total));
+    const behind = pathEl.getPointAtLength(Math.max(len - 12, 0));
 
     let angle = Math.atan2(ahead.y - behind.y, ahead.x - behind.x) * 180 / Math.PI + 90;
     if (lastAngle !== null) {
@@ -361,7 +430,10 @@ function playScene(idx, onDone) {
     lastAngle = angle;
 
     let scale = 1;
-    if (sc.symbol === 'air' && t > 0.7) scale = 1 - (t - 0.7) / 0.3 * 0.25;
+    if (sc.symbol === 'air') {
+      if (sc.takeoff) { if (t < 0.3) scale = 0.75 + t / 0.3 * 0.25; }       // 이륙: 점점 커짐
+      else if (t > 0.7) scale = 1 - (t - 0.7) / 0.3 * 0.25;                  // 착륙: 점점 작아짐
+    }
 
     symbol.setAttribute('transform',
       `translate(${p.x} ${p.y}) rotate(${angle}) scale(${scale}) translate(${-sym.w / 2} ${-sym.h / 2})`);
@@ -377,9 +449,74 @@ function playScene(idx, onDone) {
   rafId = requestAnimationFrame(frame);
 }
 
+/* ========= 걷기 장면 (남 + 여, 명소 도착하면 폴짝폴짝) ========= */
+function playWalkScene(sc, onDone) {
+  const man = SYMBOLS.man, woman = SYMBOLS.woman;
+  trail.setAttribute('d', '');
+  setImage(symbol, man);
+  setImage(symbol2, woman);
+
+  // 구간(move) + 도착 점프(bounce) 타임라인 구성
+  const phases = [];
+  sc.legs.forEach(leg => {
+    const pathEl = makePath(leg.pts);
+    const len = pathEl.getTotalLength();
+    phases.push({ kind: 'move', pathEl, len, dur: len / sc.speed * 1000 });
+    if (leg.bounce) {
+      const end = leg.pts[leg.pts.length - 1];
+      phases.push({ kind: 'bounce', pt: end, dur: 1400 });
+    }
+  });
+  const totalDur = phases.reduce((a, p) => a + p.dur, 0);
+
+  let elapsed = 0, lastTs = null;
+
+  function frame(ts) {
+    if (lastTs === null) lastTs = ts;
+    if (!paused) elapsed += ts - lastTs;
+    lastTs = ts;
+
+    // 현재 페이즈 찾기
+    let acc = 0, phase = phases[phases.length - 1], pt = 1;
+    for (const ph of phases) {
+      if (elapsed < acc + ph.dur) { phase = ph; pt = (elapsed - acc) / ph.dur; break; }
+      acc += ph.dur;
+    }
+    if (elapsed >= totalDur) pt = 1;
+
+    let x, y;
+    if (phase.kind === 'move') {
+      const p = phase.pathEl.getPointAtLength(easeInOut(pt) * phase.len);
+      const bob = Math.abs(Math.sin(elapsed / 130)) * 6;   // 걸을 때 잔잔한 들썩임
+      x = p.x; y = p.y - bob;
+    } else {
+      const hop = Math.abs(Math.sin(pt * Math.PI * 3)) * 26; // 도착! 폴짝폴짝 3번
+      x = phase.pt[0]; y = phase.pt[1] - hop;
+    }
+
+    placeImage(symbol, man, x - 34, y);    // 남자: 왼쪽
+    placeImage(symbol2, woman, x + 34, y); // 여자: 오른쪽, 둘이 같이 다님
+
+    if (elapsed < totalDur) {
+      rafId = requestAnimationFrame(frame);
+    } else if (onDone) {
+      setTimeout(onDone, 900);
+    }
+  }
+  rafId = requestAnimationFrame(frame);
+}
+
+function playScene(idx, onDone) {
+  cancelAnimationFrame(rafId);
+  const sc = SCENES[idx];
+  setSceneChrome(sc);
+  if (sc.type === 'walk') playWalkScene(sc, onDone);
+  else playPathScene(sc, onDone);
+}
+
 function playAll(from = 0) {
   autoplay = true;
-  lastDate = null;
+  lastDateIdx = null;
   paused = false;
   pauseIcon.classList.remove('show');
   const next = i => {
@@ -393,7 +530,6 @@ function playAll(from = 0) {
 }
 
 /* ========= 조작 ========= */
-// 지도 클릭 → 정지/재생
 stage.addEventListener('click', () => {
   if (transitioning) return;
   paused = !paused;
