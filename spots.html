@@ -23,7 +23,6 @@
   }
   #world {
     position: absolute;
-    width: 1966px; height: 1252px;
     transform-origin: 0 0;
   }
   #world img.map {
@@ -33,11 +32,9 @@
   }
   #world img.map.visible { opacity: 1; }
 
-  /* 클릭 지점 마커 (지도 좌표계 안) */
+  /* 클릭 지점 마커 (지도 좌표계 안, 크기는 지도 폭에 비례해 JS가 지정) */
   .spot {
     position: absolute;
-    width: 150px; height: 150px;
-    margin: -75px 0 0 -75px;
     border-radius: 50%;
     cursor: pointer;
     background: rgba(255, 138, 61, .16);
@@ -52,7 +49,7 @@
     margin-top: 6px;
     background: rgba(27,36,48,.85);
     color: #fff;
-    font-size: 26px;
+    font-size: var(--fs, 26px);
     font-weight: 700;
     padding: .25em .7em;
     border-radius: 999px;
@@ -63,9 +60,9 @@
     50%      { box-shadow: 0 0 0 26px rgba(255,138,61,0); }
   }
 
-  /* 안내 문구 */
+  /* 안내 문구 (지도 아래, 위치는 JS가 계산) */
   #hint {
-    position: absolute; top: calc(12px + env(safe-area-inset-top)); left: 50%;
+    position: absolute; left: 50%;
     transform: translateX(-50%);
     background: rgba(27,36,48,.88);
     border: 1px solid rgba(255,255,255,.14);
@@ -151,7 +148,7 @@
 
 <div id="stage">
   <div id="world">
-    <img class="map" id="map_yufuin" src="지도/03_유후인 들어가기.png" alt="">
+    <img class="map" id="map_yufuin" src="지도/유후인 시내.png" alt="">
     <img class="map" id="map_fukuoka" src="지도/05_후쿠오카시내.png" alt="">
     <div id="spotLayer"></div>
   </div>
@@ -176,27 +173,25 @@
 </div>
 
 <script>
-const MAP_W = 1966, MAP_H = 1252;
-
-/* ========= 지역 데이터 (지도 원본 픽셀 좌표) ========= */
+/* ========= 지역 데이터 (각 지도 원본 픽셀 좌표) ========= */
 const REGIONS = {
   yufuin: {
-    map: 'map_yufuin',
+    map: 'map_yufuin', w: 1092, h: 1018,
     spots: [
       {
-        x: 1500, y: 660, name: '숙소',
+        x: 560, y: 925, name: '숙소',
         title: '유후인 숙소', price: '426,454₩',
         imgs: ['숙소이미지/유후인/유후인1.jpg'],
       },
       {
-        x: 1400, y: 390, name: '유후인역',
+        x: 600, y: 290, name: '유후인역',
         title: '유후인 거리',
         imgs: ['관광지 이미지/유후인/유후인 역앞.jpg', '관광지 이미지/유후인/유후인거리.jpg'],
       },
     ],
   },
   fukuoka: {
-    map: 'map_fukuoka',
+    map: 'map_fukuoka', w: 1966, h: 1252,
     spots: [
       {
         x: 879, y: 545, name: '숙소',
@@ -242,19 +237,26 @@ const REGIONS = {
   },
 };
 
-/* ========= 화면 맞춤 ========= */
+/* ========= 화면 맞춤 (지역별 지도 크기 지원) ========= */
 const stage = document.getElementById('stage');
 const world = document.getElementById('world');
+const hint = document.getElementById('hint');
+let current = 'yufuin';
 
 function fitMap() {
+  const r = REGIONS[current];
+  world.style.width = r.w + 'px';
+  world.style.height = r.h + 'px';
   const sw = stage.clientWidth, sh = stage.clientHeight;
-  const s = Math.min(sw / MAP_W, sh / MAP_H);
-  const tx = (sw - MAP_W * s) / 2;
-  const ty = (sh - MAP_H * s) / 2;
+  const s = Math.min(sw / r.w, sh / r.h);
+  const tx = (sw - r.w * s) / 2;
+  const ty = (sh - r.h * s) / 2;
   world.style.transform = `translate(${tx}px, ${ty}px) scale(${s})`;
+  // 안내 문구: 지도 바로 아래
+  const mapBottom = ty + r.h * s;
+  hint.style.top = Math.min(mapBottom + 10, sh - 52) + 'px';
 }
 window.addEventListener('resize', fitMap);
-fitMap();
 
 /* ========= 지역 표시 ========= */
 const spotLayer = document.getElementById('spotLayer');
@@ -264,17 +266,24 @@ const buttons = {
 };
 
 function showRegion(key) {
+  current = key;
   const region = REGIONS[key];
+  fitMap();
   document.querySelectorAll('#world img.map')
     .forEach(img => img.classList.toggle('visible', img.id === region.map));
   Object.entries(buttons).forEach(([k, b]) => b.classList.toggle('active', k === key));
 
+  const size = Math.round(region.w * 0.076);   // 마커 크기는 지도 폭에 비례
   spotLayer.innerHTML = '';
   region.spots.forEach(spot => {
     const el = document.createElement('div');
     el.className = 'spot';
     el.style.left = spot.x + 'px';
     el.style.top = spot.y + 'px';
+    el.style.width = size + 'px';
+    el.style.height = size + 'px';
+    el.style.margin = `${-size / 2}px 0 0 ${-size / 2}px`;
+    el.style.setProperty('--fs', Math.round(region.w * 0.0132) + 'px');
     el.dataset.name = spot.name;
     el.addEventListener('click', e => { e.stopPropagation(); openPopup(spot); });
     spotLayer.appendChild(el);
