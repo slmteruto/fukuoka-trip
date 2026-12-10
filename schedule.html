@@ -23,6 +23,11 @@
     cursor: pointer;
     -webkit-tap-highlight-color: transparent;
   }
+  /* 지도 표시 영역: 크기 고정(fit), 확대/축소는 이 안에서만 보임 */
+  #viewport {
+    position: absolute;
+    overflow: hidden;
+  }
   #world {
     position: absolute;
     width: 1966px; height: 1252px;
@@ -119,6 +124,7 @@
 <body>
 
 <div id="stage">
+  <div id="viewport">
   <div id="world">
     <img class="map" id="map0" src="지도/01_규슈.png" alt="">
     <img class="map" id="map1" src="지도/02_규슈-차로 이동.png" alt="">
@@ -131,6 +137,7 @@
       <image id="symbol" href="심볼/car_top.png" style="visibility:hidden"/>
       <image id="symbol2" href="심볼/women.png" style="visibility:hidden"/>
     </svg>
+  </div>
   </div>
   <div id="dateList"></div>
   <div id="dateFlash"></div>
@@ -272,33 +279,36 @@ function makePath(pts) {
 
 /* ========= 화면 맞춤 ========= */
 const stage = document.getElementById('stage');
+const viewport = document.getElementById('viewport');
 const world = document.getElementById('world');
 const overlay = document.getElementById('overlay');
 const dateList = document.getElementById('dateList');
 
-const FIT = { s: 1, tx: 0, ty: 0, sw: 0, sh: 0 };
+const FIT = { s: 1, tx: 0, ty: 0, sw: 0, sh: 0, vw: 0, vh: 0 };
 
 function fitMap() {
   FIT.sw = stage.clientWidth; FIT.sh = stage.clientHeight;
   FIT.s = Math.min(FIT.sw / MAP_W, FIT.sh / MAP_H);
-  FIT.tx = (FIT.sw - MAP_W * FIT.s) / 2;
-  FIT.ty = (FIT.sh - MAP_H * FIT.s) / 2;
-  world.style.transform = `translate(${FIT.tx}px, ${FIT.ty}px) scale(${FIT.s})`;
-  const mapBottom = FIT.ty + MAP_H * FIT.s;
-  dateList.style.top = Math.min(mapBottom + 10, FIT.sh - 180) + 'px';
+  FIT.vw = MAP_W * FIT.s; FIT.vh = MAP_H * FIT.s;
+  FIT.tx = (FIT.sw - FIT.vw) / 2;
+  FIT.ty = (FIT.sh - FIT.vh) / 2;
+  viewport.style.left = FIT.tx + 'px';
+  viewport.style.top = FIT.ty + 'px';
+  viewport.style.width = FIT.vw + 'px';
+  viewport.style.height = FIT.vh + 'px';
+  world.style.transform = `scale(${FIT.s})`;
+  dateList.style.top = Math.min(FIT.ty + FIT.vh + 10, FIT.sh - 180) + 'px';
 }
 window.addEventListener('resize', fitMap);
 fitMap();
 
-/* 카메라: 지정 지점/배율로 화면 이동 */
+/* 카메라: 고정된 지도 영역(viewport) 안에서만 확대/축소 */
 function applyCameraRaw(cx, cy, z) {
   const s = FIT.s * z;
-  let tx = FIT.sw / 2 - cx * s;
-  let ty = FIT.sh / 2 - cy * s;
-  if (MAP_W * s <= FIT.sw) tx = (FIT.sw - MAP_W * s) / 2;
-  else tx = Math.min(0, Math.max(FIT.sw - MAP_W * s, tx));
-  if (MAP_H * s <= FIT.sh) ty = (FIT.sh - MAP_H * s) / 2;
-  else ty = Math.min(0, Math.max(FIT.sh - MAP_H * s, ty));
+  let tx = FIT.vw / 2 - cx * s;
+  let ty = FIT.vh / 2 - cy * s;
+  tx = Math.min(0, Math.max(FIT.vw - MAP_W * s, tx));
+  ty = Math.min(0, Math.max(FIT.vh - MAP_H * s, ty));
   world.style.transform = `translate(${tx}px, ${ty}px) scale(${s})`;
 }
 /* 장면 0 입국용: 확대 상태(k=0)에서 전체 지도(k=1)로 */
