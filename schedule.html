@@ -232,10 +232,11 @@ const SCENES = [
       { pts: [[879, 545], [1050, 500], [1250, 480], [1420, 490], [1600, 520], [1848, 551]], bounce: false },
     ],
   },
-  { // 8: 출국 — 2사분면(북서쪽)으로 줌인한 화면에서 이륙
+  { // 8: 출국 — 후쿠오카 클로즈업에서 시작해 2사분면 크기까지만 축소
     type: 'path', map: 'map0', symbol: 'air', duration: 5000, trail: true, takeoff: true,
     dateIdx: 3,
-    camera: { focus: [491, 313], zoom: 2 }, cameraIn: true,
+    cameraFrom: { focus: [377, 358], zoom: 3.4 },
+    cameraTo:   { focus: [491, 313], zoom: 2 },
     points: [[377, 358], [220, 240], [60, 130], [-140, 30]],
   },
 ];
@@ -289,11 +290,8 @@ function fitMap() {
 window.addEventListener('resize', fitMap);
 fitMap();
 
-/* 장면 0 입국용 카메라: 확대 상태에서 전체 지도로 빠져나옴 */
-function applyCamera(cam, k) {
-  const z = cam.zoom + (1 - cam.zoom) * k;
-  const cx = cam.focus[0] + (MAP_W / 2 - cam.focus[0]) * k;
-  const cy = cam.focus[1] + (MAP_H / 2 - cam.focus[1]) * k;
+/* 카메라: 지정 지점/배율로 화면 이동 */
+function applyCameraRaw(cx, cy, z) {
   const s = FIT.s * z;
   let tx = FIT.sw / 2 - cx * s;
   let ty = FIT.sh / 2 - cy * s;
@@ -302,6 +300,13 @@ function applyCamera(cam, k) {
   if (MAP_H * s <= FIT.sh) ty = (FIT.sh - MAP_H * s) / 2;
   else ty = Math.min(0, Math.max(FIT.sh - MAP_H * s, ty));
   world.style.transform = `translate(${tx}px, ${ty}px) scale(${s})`;
+}
+/* 장면 0 입국용: 확대 상태(k=0)에서 전체 지도(k=1)로 */
+function applyCamera(cam, k) {
+  const z = cam.zoom + (1 - cam.zoom) * k;
+  const cx = cam.focus[0] + (MAP_W / 2 - cam.focus[0]) * k;
+  const cy = cam.focus[1] + (MAP_H / 2 - cam.focus[1]) * k;
+  applyCameraRaw(cx, cy, z);
 }
 
 /* ========= 날짜 목록 (세로, 클릭하면 해당 날짜부터 재생) ========= */
@@ -499,9 +504,17 @@ function playPathScene(sc, opts, onDone) {
       `translate(${p.x} ${p.y}) rotate(${angle}) scale(${scale}) translate(${-sym.w / 2} ${-sym.h / 2})`);
 
     if (sc.trail) trail.setAttribute('stroke-dashoffset', total - len);
-    if (sc.camera) {
-      const k = sc.cameraIn ? 1 - easeInOut(Math.min(t / 0.3, 1)) : easeInOut(t);
-      applyCamera(sc.camera, k);
+    if (sc.cameraFrom) {
+      // 클로즈업에서 시작해 cameraTo 범위까지만 축소
+      const k = easeInOut(Math.min(t / 0.55, 1));
+      const f = sc.cameraFrom, g = sc.cameraTo;
+      applyCameraRaw(
+        f.focus[0] + (g.focus[0] - f.focus[0]) * k,
+        f.focus[1] + (g.focus[1] - f.focus[1]) * k,
+        f.zoom + (g.zoom - f.zoom) * k
+      );
+    } else if (sc.camera) {
+      applyCamera(sc.camera, easeInOut(t));
     }
 
     // 도착 직전에 다음 장면 전환을 미리 시작
